@@ -1,0 +1,40 @@
+name: Tentar criar servidor Oracle
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+concurrency:
+  group: tentar
+  cancel-in-progress: false
+permissions:
+  contents: read
+  issues: write
+  actions: write
+jobs:
+  tentar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -q -r requirements.txt
+      - name: Tentar (alterna 2 e 1 OCPU)
+        env:
+          OCI_PACOTE: ${{ secrets.OCI_PACOTE }}
+        run: |
+          if [ $(( $(date +%M) / 5 % 2 )) -eq 0 ]; then OCPU=2; else OCPU=1; fi
+          python criar_servidor.py $OCPU
+      - name: Avisar e parar quando a máquina sair
+        if: hashFiles('resultado.txt') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          R=$(cat resultado.txt)
+          case "$R" in PRONTA*)
+            gh issue create --title "Servidor Oracle criado: ${R#PRONTA }" --body "A máquina grátis saiu. As tentativas foram desligadas."
+            gh workflow disable tentar.yml ;;
+          esac
