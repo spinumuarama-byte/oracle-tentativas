@@ -12,6 +12,8 @@ permissions:
   actions: write
 jobs:
   tentar:
+    # Só roda com o repositório público (minutos ilimitados) e com o segredo cadastrado.
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
