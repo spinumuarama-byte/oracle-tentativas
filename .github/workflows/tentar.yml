@@ -1,7 +1,8 @@
 name: Tentar criar servidor Oracle
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    # O GitHub atrasa muito agendamentos frequentes; cada rodada fica ~5h40 tentando a cada 3 min.
+    - cron: "7 */3 * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -17,7 +18,7 @@ jobs:
     # Só roda com o repositório público (minutos ilimitados) e com o segredo cadastrado.
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,12 +27,20 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
       - run: pip install -q -r requirements.txt
-      - name: Tentar (alterna 2 e 1 OCPU)
+      - name: Tentar a cada 3 min por ~5h40 (alterna 2 e 1 OCPU)
         env:
           OCI_PACOTE: ${{ secrets.OCI_PACOTE }}
         run: |
-          if [ $(( $(date +%M) / 5 % 2 )) -eq 0 ]; then OCPU=2; else OCPU=1; fi
-          python criar_servidor.py $OCPU
+          fim=$(( $(date +%s) + 340*60 ))
+          n=0; erros=0
+          while [ $(date +%s) -lt $fim ]; do
+            n=$((n+1)); OCPU=$(( n % 2 == 1 ? 2 : 1 ))
+            echo "== tentativa $n ($(date -u +%H:%M) UTC)"
+            if python criar_servidor.py $OCPU; then erros=0; else erros=$((erros+1)); fi
+            [ $erros -ge 3 ] && { echo "3 erros seguidos, parando"; exit 1; }
+            grep -q PRONTA resultado.txt 2>/dev/null && break
+            sleep 180
+          done
       - name: Avisar e parar quando a máquina sair
         if: hashFiles('resultado.txt') != ''
         env:
